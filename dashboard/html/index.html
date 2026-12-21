@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>¿Dónde vivir? Explorador de países</title>
+<!-- Explorador HTML (S12, D42). Página estática sin dependencias: lee datos/explorador.json (foto generada por
+     dashboard/exportar_snapshot.ipynb) y recalcula el ranking con app.js al mover los controles.
+     Si la página se abre desde un archivo local y el navegador bloquea la lectura, ofrece cargar el JSON a mano. -->
+<style>
+  :root { --bg:#f7f6f2; --panel:#fff; --txt:#1f2430; --sub:#5d6575; --line:#dcdad2; --acc:#1f6f78; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14181f; --panel:#1d232d; --txt:#e8e9ec; --sub:#98a1b0; --line:#2e3644; --acc:#5cc2cc; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:20px 24px 4px; max-width:1280px; margin:0 auto; }
+  h1 { margin:0 0 4px; font-size:24px; }
+  .sub { color:var(--sub); margin:0; max-width:760px; }
+  .aviso { background:#fff3cd; color:#5c4a00; border-radius:8px; padding:8px 12px; margin:10px 0 0; font-size:13px; display:none; }
+  main { display:grid; grid-template-columns:340px 1fr; gap:20px; max-width:1280px; margin:16px auto 40px; padding:0 24px; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .panel h2 { font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--sub); margin:0 0 10px; }
+  .ctl { margin:0 0 12px; }
+  .ctl label { display:flex; justify-content:space-between; gap:8px; font-size:14px; }
+  .ctl .val { font-variant-numeric:tabular-nums; font-weight:600; }
+  .sw { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; }
+  input[type=range] { width:100%; accent-color:var(--acc); }
+  select, button { font:inherit; padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--txt); }
+  button { cursor:pointer; }
+  .dir { display:flex; gap:6px; margin-top:4px; }
+  .dir button[aria-pressed=true] { background:var(--acc); color:#fff; border-color:var(--acc); }
+  .kpis { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  .kpi { flex:1 1 140px; border:1px solid var(--line); border-radius:10px; padding:8px 12px; }
+  .kpi b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
+  .kpi span { color:var(--sub); font-size:12px; }
+  .fila { display:grid; grid-template-columns:34px 190px 1fr 56px; gap:8px; align-items:center; padding:5px 4px; border-radius:8px; cursor:pointer; }
+  .fila:hover, .fila.sel { background:rgba(31,111,120,.10); }
+  .pos { color:var(--sub); text-align:right; font-variant-numeric:tabular-nums; }
+  .nom { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .barra { display:flex; height:18px; background:var(--line); border-radius:4px; overflow:hidden; }
+  .barra i { display:block; height:100%; }
+  .pts { text-align:right; font-weight:600; font-variant-numeric:tabular-nums; }
+  .leyenda { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--sub); margin:10px 0 0; }
+  #detalle h3 { margin:0 0 2px; } .mini { color:var(--sub); font-size:13px; margin:0 0 8px; }
+  .tema-row { display:grid; grid-template-columns:170px 1fr 44px; gap:8px; align-items:center; font-size:13px; padding:2px 0; }
+  .tema-row .barra { height:10px; }
+  svg { width:100%; height:auto; display:block; }
+  .nota { color:var(--sub); font-size:12px; margin-top:10px; }
+  .vacio { padding:24px; text-align:center; color:var(--sub); }
+</style>
+</head>
+<body>
+<header>
+  <h1>¿Dónde vivir según lo que te importa?</h1>
+  <p class="sub">Dale importancia a cada tema, elegí tu temperatura ideal y mirá cómo cambia el ranking de países. El puntaje de cada tema va de 0 a 100 y compara a cada país con los demás del mismo año.</p>
+  <div id="aviso" class="aviso"></div>
+</header>
+<main>
+  <section class="panel" aria-label="Controles">
+    <h2>Tus prioridades</h2>
+    <div class="ctl"><label for="anio">Año</label><select id="anio"></select></div>
+    <div id="sliders"></div>
+    <div class="ctl">
+      <label for="tideal">Temperatura ideal <span class="val" id="tideal-v"></span></label>
+      <input id="tideal" type="range" min="-5" max="32" step="1" value="20">
+    </div>
+    <button id="reset" type="button">Restablecer</button>
+    <p class="nota">Importancia 0 saca el tema del ranking. En los temas con "Más / Menos" no hay una dirección buena para todos: elegí la tuya.</p>
+  </section>
+  <section>
+    <div class="panel">
+      <div class="kpis" id="kpis"></div>
+      <h2>Ranking</h2>
+      <div id="ranking"></div>
+      <div class="leyenda" id="leyenda"></div>
+      <p class="nota">Cada barra mide el puntaje final del país y los colores muestran cuánto aporta cada tema. Entran los países con dato en temas que suman al menos el 80% de la importancia elegida.</p>
+    </div>
+    <div class="panel" id="detalle" style="margin-top:20px"><div class="vacio">Elegí un país del ranking para ver el detalle.</div></div>
+  </section>
+</main>
+<footer class="nota" style="max-width:1280px;margin:0 auto 30px;padding:0 24px">Fuentes: Banco Mundial (indicadores de desarrollo y gobernanza), PNUD, OIT (ILOSTAT) y Open-Meteo (clima). Los puntajes son relativos a los demás países de cada año y dependen de cómo se agrupan los indicadores en temas; son una guía para explorar, no una medida oficial.</footer>
+<script src="app.js"></script>
+<script>
+'use strict';
+const COLORES = { 'Salud':'#d1495b','Bienestar material':'#edae49','Trabajo':'#8a6e2f','Educación y desarrollo humano':'#00798c',
+  'Gobernanza y libertades':'#30638e','Seguridad':'#6d597a','Ambiente':'#4f9d69','Conectividad':'#a0c4ff',
+  'Estructura productiva':'#b56576','Estilo de vida':'#e56b6f','Clima':'#2ec4b6' };
+const DEFECTO_IMP = { 'Estructura productiva':0, 'Estilo de vida':0 };
+const TOP = 15;
+let datos = null, sel = null, anios = [];
+const $ = id => document.getElementById(id);
+const estado = { anio:2023, imp:{}, dir:{ 'Estructura productiva':'Más', 'Estilo de vida':'Más' }, tIdeal:20 };
+
+function aviso(msg) { const a = $('aviso'); a.textContent = msg; a.style.display = msg ? 'block' : 'none'; }
+
+function iniciar(d) {
+  datos = d;
+  anios = d.meta.anios.slice().sort((a, b) => b - a);
+  estado.anio = anios.includes(d.meta.anio_defecto) ? d.meta.anio_defecto : anios[0];
+  estado.dir = { 'Estructura productiva':'Más', 'Estilo de vida':'Más' }; estado.tIdeal = 20; $('tideal').value = 20; sel = null;
+  const nombres = d.temas.map(t => t.nombre).concat([TEMA_CLIMA]);
+  nombres.forEach(t => { estado.imp[t] = DEFECTO_IMP[t] != null ? DEFECTO_IMP[t] : 5; });
+  $('anio').innerHTML = anios.map(a => `<option value="${a}">${a}</option>`).join('');
+  $('anio').value = estado.anio;
+  $('sliders').innerHTML = nombres.map(t => {
+    const elige = t !== TEMA_CLIMA && d.temas.find(x => x.nombre === t).modo === 'elige';
+    return `<div class="ctl"><label for="s-${t}"><span><i class="sw" style="background:${COLORES[t] || '#888'}"></i>${t}</span><span class="val" id="v-${t}"></span></label>
+      <input id="s-${t}" data-tema="${t}" type="range" min="0" max="10" step="1" value="${estado.imp[t]}">
+      ${elige ? `<div class="dir" data-dir="${t}"><button type="button" data-v="Más">Más</button><button type="button" data-v="Menos">Menos</button></div>` : ''}</div>`;
+  }).join('');
+  $('leyenda').innerHTML = nombres.map(t => `<span><i class="sw" style="background:${COLORES[t] || '#888'}"></i>${t}</span>`).join('');
+  document.querySelectorAll('#sliders input').forEach(el => el.addEventListener('input', () => { estado.imp[el.dataset.tema] = +el.value; pintar(); }));
+  document.querySelectorAll('.dir button').forEach(b => b.addEventListener('click', () => { estado.dir[b.parentNode.dataset.dir] = b.dataset.v; pintar(); }));
+  $('anio').onchange = e => { estado.anio = +e.target.value; pintar(); };
+  $('tideal').oninput = e => { estado.tIdeal = +e.target.value; pintar(); };
+  $('reset').onclick = () => iniciar(datos);
+  const g = d.meta.generado ? new Date(d.meta.generado).toLocaleDateString('es-AR') : '';
+  aviso(d.meta.sintetico ? 'Datos de prueba: no son datos reales.' : '');
+  $('kpis').dataset.generado = g;
+  pintar();
+}
+
+function pintar() {
+  Object.keys(estado.imp).forEach(t => { $('v-' + t).textContent = estado.imp[t]; $('s-' + t).value = estado.imp[t]; });
+  document.querySelectorAll('.dir').forEach(d => d.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', estado.dir[d.dataset.dir] === b.dataset.v)));
+  $('tideal-v').textContent = estado.tIdeal + ' °C';
+  const r = calcularRanking(datos, estado);
+  $('kpis').innerHTML = `<div class="kpi"><b>${r.length}</b><span>países en el ranking</span></div>
+    <div class="kpi"><b>${r.length ? r[0].pais : '–'}</b><span>primero</span></div>
+    <div class="kpi"><b>${r.length ? r[0].puntaje.toFixed(1) : '–'}</b><span>puntaje del primero</span></div>
+    <div class="kpi"><b>${estado.anio}</b><span>año${$('kpis').dataset.generado ? ' · datos al ' + $('kpis').dataset.generado : ''}</span></div>`;
+  if (!r.length) { $('ranking').innerHTML = '<div class="vacio">Poné importancia mayor a 0 en algún tema para ver el ranking.</div>'; return; }
+  $('ranking').innerHTML = r.slice(0, TOP).map(f => `<div class="fila${sel === f.codigo ? ' sel' : ''}" data-c="${f.codigo}" tabindex="0">
+      <span class="pos">${f.posicion}</span><span class="nom" title="${f.pais} · ${f.region || ''}">${f.pais}</span>
+      <span class="barra" style="width:${f.puntaje}%">${f.temas.filter(x => x.aporte > 0).map(x =>
+        `<i style="width:${100 * x.aporte / f.puntaje}%;background:${COLORES[x.tema] || '#888'}" title="${x.tema}: ${x.aporte.toFixed(1)} puntos"></i>`).join('')}</span>
+      <span class="pts">${f.puntaje.toFixed(1)}</span></div>`).join('');
+  document.querySelectorAll('.fila').forEach(el => {
+    const abrir = () => { sel = el.dataset.c; pintar(); };
+    el.onclick = abrir; el.onkeydown = e => { if (e.key === 'Enter') abrir(); };
+  });
+  detalle(r);
+}
+
+function detalle(r) {
+  const f = r.find(x => x.codigo === sel);
+  if (!f) { $('detalle').innerHTML = '<div class="vacio">Elegí un país del ranking para ver el detalle.</div>'; return; }
+  const filas = f.temas.map(x => `<div class="tema-row"><span><i class="sw" style="background:${COLORES[x.tema] || '#888'}"></i>${x.tema}</span>
+    <span class="barra"><i style="width:${x.puntaje == null ? 0 : x.puntaje}%;background:${COLORES[x.tema] || '#888'}"></i></span>
+    <span class="pts">${x.puntaje == null ? 's/d' : x.puntaje.toFixed(0)}</span></div>`).join('');
+  const c = f.clima;
+  $('detalle').innerHTML = `<h3>${f.posicion}. ${f.pais}</h3>
+    <p class="mini">${f.region || ''} · puntaje ${f.puntaje.toFixed(1)} · cobertura de tus prioridades ${(100 * f.cobertura).toFixed(0)}%</p>${filas}
+    ${c && c.t != null ? `<p class="mini" style="margin-top:10px">Clima típico: ${c.t} °C de media anual (mes más frío ${c.tmin} °C, más cálido ${c.tmax} °C), ${c.lluvia} mm de lluvia y ${c.sol} horas de sol al año.</p>` : '<p class="mini" style="margin-top:10px">Sin datos de clima para este país.</p>'}
+    <p class="nota">s/d: sin dato de ese tema para este país y año. En los temas con "Más / Menos" el puntaje ya refleja la dirección que elegiste.</p>`;
+}
+
+function mostrarCargaManual(motivo) {
+  aviso('No se pudo leer datos/explorador.json (' + motivo + '). Si abriste el archivo desde tu disco, cargalo a mano:');
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json'; inp.style.marginLeft = '8px';
+  inp.onchange = async () => { try { iniciar(JSON.parse(await inp.files[0].text())); } catch (e) { aviso('Archivo inválido: ' + e.message); } };
+  $('aviso').appendChild(inp);
+}
+
+cargarDatos('datos/explorador.json').then(iniciar).catch(e => mostrarCargaManual(e.message));
+</script>
+</body>
+</html>
