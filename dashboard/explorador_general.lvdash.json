@@ -1,0 +1,839 @@
+{
+  "datasets": [
+    {
+      "name": "ffcbf471",
+      "displayName": "ds_indicadores",
+      "queryLines": [
+        "-- Dataset ds_indicadores del tablero general de Databricks (S12, D42).\r\n",
+        "-- Qué hace: devuelve cada indicador por país para el año elegido desde happiness.semantica.v_indicador_pais_anio, la vista que ya\r\n",
+        "-- resuelve los JOIN de fact_pais_anio con dim_pais, dim_indicador y dim_tiempo (D40). El tablero lo explora con filtros de campo\r\n",
+        "-- sobre región, grupo de ingreso, tema, indicador y país, sin escribir JOIN y sin leer las tablas de Gold.\r\n",
+        "-- valor es lo observado en el año; valor_final es el observado o, si falta, el último valor de los 2 años anteriores (es_arrastre,\r\n",
+        "-- anio_dato). Cuando valor_final es NULL, el país no tiene dato de ese indicador en la ventana.\r\n",
+        "-- Parámetro: :anio (entero, 2023 por defecto), el mismo que usa ds_general.\r\n",
+        "-- Esperado: una fila por país e indicador (220 países × 39 indicadores = 8.580 filas para 2023), con valor_final NULL donde falta el dato.\r\n",
+        "SELECT codigo_pais,\r\n",
+        "       pais,\r\n",
+        "       region,\r\n",
+        "       grupo_ingreso,\r\n",
+        "       anio,\r\n",
+        "       fuente,\r\n",
+        "       codigo_indicador,\r\n",
+        "       indicador,\r\n",
+        "       tema,\r\n",
+        "       unidad,\r\n",
+        "       sentido,\r\n",
+        "       valor,\r\n",
+        "       valor_final,\r\n",
+        "       anio_dato,\r\n",
+        "       es_arrastre\r\n",
+        "FROM happiness.semantica.v_indicador_pais_anio\r\n",
+        "WHERE anio = CAST(:anio AS INT)\r\n",
+        "ORDER BY tema, indicador, pais\r\n"
+      ],
+      "parameters": [
+        {
+          "displayName": "anio",
+          "keyword": "anio",
+          "dataType": "INTEGER",
+          "defaultSelection": {
+            "values": {
+              "dataType": "INTEGER",
+              "values": [
+                {
+                  "value": "2023"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5a1c0c1c",
+      "displayName": "dim_indicador",
+      "config": {
+        "version": "1.1",
+        "source": "happiness.gold.dim_indicador",
+        "dimensions": [
+          {
+            "expr": "source.*"
+          }
+        ],
+        "measures": [
+          {
+            "name": "count",
+            "expr": "COUNT(*)",
+            "comment": "Represents the total number of rows in the dataset. Use this measure to count all",
+            "displayName": "Count"
+          }
+        ]
+      }
+    },
+    {
+      "name": "2cd27e39",
+      "displayName": "dim_pais",
+      "config": {
+        "version": "1.1",
+        "source": "happiness.gold.dim_pais",
+        "dimensions": [
+          {
+            "expr": "source.*"
+          }
+        ],
+        "measures": [
+          {
+            "name": "count",
+            "expr": "COUNT(*)",
+            "comment": "Represents the total number of rows in the dataset. Use this measure to count all",
+            "displayName": "Count"
+          }
+        ]
+      }
+    },
+    {
+      "name": "de860245",
+      "displayName": "dim_tiempo",
+      "config": {
+        "version": "1.1",
+        "source": "happiness.gold.dim_tiempo",
+        "dimensions": [
+          {
+            "expr": "source.*"
+          }
+        ],
+        "measures": [
+          {
+            "name": "count",
+            "expr": "COUNT(*)",
+            "comment": "Represents the total number of rows in the dataset. Use this measure to count all",
+            "displayName": "Count"
+          }
+        ]
+      }
+    },
+    {
+      "name": "90a60506",
+      "displayName": "fact_pais_anio",
+      "config": {
+        "version": "1.1",
+        "source": "happiness.gold.fact_pais_anio",
+        "dimensions": [
+          {
+            "expr": "source.*"
+          }
+        ],
+        "measures": [
+          {
+            "name": "count",
+            "expr": "COUNT(*)",
+            "comment": "Represents the total number of rows in the dataset. Use this measure to count all",
+            "displayName": "Count"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a1249a52",
+      "displayName": "ds_general",
+      "queryLines": [
+        "-- Dataset ds_general del tablero general de Databricks (S12, D42).\r\n",
+        "-- Qué hace: ranking de países del año elegido con los 8 temas de dirección fija de happiness.semantica.v_explorador_tema, todos con\r\n",
+        "-- la misma importancia. Deja afuera Estructura productiva y Estilo de vida (no hay una dirección buena para todos) y el clima\r\n",
+        "-- (depende de la temperatura que elija cada persona); esas preferencias se exploran en el sitio HTML.\r\n",
+        "-- Puntaje final: promedio de puntaje_tema sobre los temas con dato del país. Entran los países con dato en al menos 7 de los 8 temas.\r\n",
+        "-- Parámetro: :anio (entero, 2023 por defecto), con lista de valores 2011 a 2025.\r\n",
+        "-- Esperado: unos 150 a 218 países con posicion, puntaje_final entre 0 y 100 y n_temas de 7 u 8; con 2023, la tabla y los\r\n",
+        "-- contadores del tablero salen de esta única consulta.\r\n",
+        "SELECT CAST(:anio AS INT)          AS anio,\r\n",
+        "       RANK() OVER (ORDER BY AVG(puntaje_tema) DESC) AS posicion,\r\n",
+        "       codigo_pais,\r\n",
+        "       pais,\r\n",
+        "       region,\r\n",
+        "       ROUND(AVG(puntaje_tema), 1) AS puntaje_final,\r\n",
+        "       COUNT(*)                    AS n_temas,\r\n",
+        "       MAX(CASE WHEN tema = 'Salud'                         THEN puntaje_tema END) AS salud,\r\n",
+        "       MAX(CASE WHEN tema = 'Bienestar material'            THEN puntaje_tema END) AS bienestar_material,\r\n",
+        "       MAX(CASE WHEN tema = 'Trabajo'                       THEN puntaje_tema END) AS trabajo,\r\n",
+        "       MAX(CASE WHEN tema = 'Educación y desarrollo humano' THEN puntaje_tema END) AS educacion,\r\n",
+        "       MAX(CASE WHEN tema = 'Gobernanza y libertades'       THEN puntaje_tema END) AS gobernanza,\r\n",
+        "       MAX(CASE WHEN tema = 'Seguridad'                     THEN puntaje_tema END) AS seguridad,\r\n",
+        "       MAX(CASE WHEN tema = 'Ambiente'                      THEN puntaje_tema END) AS ambiente,\r\n",
+        "       MAX(CASE WHEN tema = 'Conectividad'                  THEN puntaje_tema END) AS conectividad\r\n",
+        "FROM happiness.semantica.v_explorador_tema\r\n",
+        "WHERE anio = CAST(:anio AS INT) AND modo = 'fijo'\r\n",
+        "GROUP BY codigo_pais, pais, region\r\n",
+        "HAVING COUNT(*) >= 7\r\n",
+        "ORDER BY posicion, pais\r\n"
+      ],
+      "parameters": [
+        {
+          "displayName": "anio",
+          "keyword": "anio",
+          "dataType": "INTEGER",
+          "defaultSelection": {
+            "values": {
+              "dataType": "INTEGER",
+              "values": [
+                {
+                  "value": "2023"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "relationshipGraphs": [
+    {
+      "sources": [
+        {
+          "name": "ds_indicadores",
+          "datasetName": "ffcbf471"
+        },
+        {
+          "name": "dim_indicador",
+          "datasetName": "5a1c0c1c"
+        },
+        {
+          "name": "dim_pais",
+          "datasetName": "2cd27e39"
+        },
+        {
+          "name": "dim_tiempo",
+          "datasetName": "de860245"
+        },
+        {
+          "name": "fact_pais_anio",
+          "datasetName": "90a60506"
+        },
+        {
+          "name": "Untitled_dataset",
+          "datasetName": "a1249a52"
+        }
+      ],
+      "relationships": [
+        {
+          "name": "fact_pais_anio_dim_pais",
+          "from": "fact_pais_anio",
+          "to": "dim_pais",
+          "on": "`fact_pais_anio`.`pais_key` = `dim_pais`.`pais_key`",
+          "cardinality": "CARDINALITY_MANY_TO_ONE"
+        },
+        {
+          "name": "fact_pais_anio_dim_indicador",
+          "from": "fact_pais_anio",
+          "to": "dim_indicador",
+          "on": "`fact_pais_anio`.`indicador_key` = `dim_indicador`.`indicador_key`",
+          "cardinality": "CARDINALITY_MANY_TO_ONE"
+        },
+        {
+          "name": "fact_pais_anio_dim_tiempo",
+          "from": "fact_pais_anio",
+          "to": "dim_tiempo",
+          "on": "`fact_pais_anio`.`anio` = `dim_tiempo`.`anio`",
+          "cardinality": "CARDINALITY_MANY_TO_ONE"
+        }
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "4004a303",
+      "displayName": "explorador_general",
+      "layout": [
+        {
+          "widget": {
+            "name": "ano",
+            "queries": [
+              {
+                "name": "parameter_dashboards/01f1fd505aa5170b86aed582fcd3be9c/datasets/685aa500660f482f9d6a6f15321b1868_anio",
+                "query": {
+                  "datasetName": "a1249a52",
+                  "parameters": [
+                    {
+                      "name": "anio",
+                      "keyword": "anio"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Año",
+                  "fields": []
+                }
+              },
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "parameterName": "anio",
+                    "queryName": "parameter_dashboards/01f1fd505aa5170b86aed582fcd3be9c/datasets/685aa500660f482f9d6a6f15321b1868_anio"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 4,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "paises-en-el-ranking",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "fields": [
+                    {
+                      "name": "count(Untitled_dataset__codigo_pais)",
+                      "expression": "COUNT(`Untitled_dataset`.`codigo_pais`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Países en el ranking",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "count(Untitled_dataset__codigo_pais)"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 0,
+            "width": 4,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "0f1f9790",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "fields": [
+                    {
+                      "name": "max(Untitled_dataset__puntaje_final)",
+                      "expression": "MAX(`Untitled_dataset`.`puntaje_final`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Puntaje del primero",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "max(Untitled_dataset__puntaje_final)"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 0,
+            "width": 4,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "f9b529b8",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "fields": [
+                    {
+                      "name": "first(Untitled_dataset__pais)",
+                      "expression": "FIRST(`Untitled_dataset`.`pais`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Primero",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "first(Untitled_dataset__pais)"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 1,
+            "width": 4,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "los-15-primeros",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "fields": [
+                    {
+                      "name": "Untitled_dataset__puntaje_final",
+                      "expression": "`Untitled_dataset`.`puntaje_final`"
+                    },
+                    {
+                      "name": "Untitled_dataset__pais",
+                      "expression": "`Untitled_dataset`.`pais`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Los 15 primeros",
+                  "fields": []
+                }
+              },
+              "version": 3,
+              "mark": {
+                "colors": [
+                  {
+                    "themeColorType": "visualizationColors",
+                    "position": 5
+                  }
+                ]
+              },
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "Untitled_dataset__puntaje_final",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "fieldName": "Untitled_dataset__pais",
+                  "axis": {
+                    "hideLabels": false
+                  },
+                  "scale": {
+                    "type": "categorical",
+                    "categorySize": {
+                      "type": "number-of-categories",
+                      "number": 10
+                    },
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "Norway",
+                        "Macao SAR, China",
+                        "Sweden",
+                        "Denmark",
+                        "Switzerland",
+                        "Finland",
+                        "Iceland",
+                        "Hong Kong SAR, China",
+                        "Luxembourg",
+                        "Liechtenstein",
+                        "Netherlands",
+                        "Germany",
+                        "New Zealand",
+                        "Singapore",
+                        "Ireland",
+                        "Austria",
+                        "Canada",
+                        "Slovenia",
+                        "Australia",
+                        "Belgium",
+                        "Japan",
+                        "Estonia",
+                        "Korea",
+                        "Czechia",
+                        "United Kingdom",
+                        "Malta",
+                        "Portugal",
+                        "France",
+                        "Spain",
+                        "United Arab Emirates",
+                        "United States",
+                        "Italy",
+                        "Latvia",
+                        "Cyprus",
+                        "Slovak Republic",
+                        "Greece",
+                        "Croatia",
+                        "Lithuania",
+                        "Poland",
+                        "Israel",
+                        "Montenegro",
+                        "Romania",
+                        "Chile",
+                        "Bulgaria",
+                        "Hungary",
+                        "Uruguay",
+                        "Malaysia",
+                        "Bahrain",
+                        "Qatar",
+                        "Costa Rica",
+                        "North Macedonia",
+                        "Seychelles",
+                        "Serbia",
+                        "Puerto Rico (US)",
+                        "Barbados",
+                        "Bosnia and Herzegovina",
+                        "Albania",
+                        "Mauritius",
+                        "Russian Federation",
+                        "Argentina",
+                        "Fiji",
+                        "Brunei Darussalam",
+                        "Moldova",
+                        "Oman",
+                        "Panama",
+                        "Antigua and Barbuda",
+                        "Armenia",
+                        "Grenada",
+                        "Saudi Arabia",
+                        "Kazakhstan",
+                        "Belarus",
+                        "Türkiye",
+                        "Paraguay",
+                        "Peru",
+                        "Bahamas, The",
+                        "Uzbekistan",
+                        "Georgia",
+                        "Suriname",
+                        "Dominican Republic",
+                        "China",
+                        "Brazil",
+                        "Indonesia",
+                        "Bolivia, Plurinational State of",
+                        "Ukraine",
+                        "Philippines",
+                        "Bhutan",
+                        "Kuwait",
+                        "Mongolia",
+                        "Mexico",
+                        "Thailand",
+                        "Viet Nam",
+                        "Trinidad and Tobago",
+                        "El Salvador",
+                        "Palau",
+                        "Morocco",
+                        "Jordan",
+                        "Maldives",
+                        "Azerbaijan",
+                        "Dominica",
+                        "Colombia",
+                        "Tonga",
+                        "Guyana",
+                        "Jamaica",
+                        "St. Vincent and the Grenadines",
+                        "Belize",
+                        "Nicaragua",
+                        "India",
+                        "Algeria",
+                        "Cuba",
+                        "St. Kitts and Nevis",
+                        "Kyrgyz Republic",
+                        "St. Lucia",
+                        "Botswana",
+                        "Ghana",
+                        "Ecuador",
+                        "Tunisia",
+                        "Sri Lanka",
+                        "Samoa",
+                        "Namibia",
+                        "Guatemala",
+                        "Cabo Verde",
+                        "Kenya",
+                        "Venezuela, República Bolivariana de",
+                        "Egypt, Arab Republic of",
+                        "Gabon",
+                        "Cambodia",
+                        "Honduras",
+                        "Uganda",
+                        "São Tomé and Principe",
+                        "West Bank and Gaza",
+                        "Tajikistan",
+                        "Iran, Islamic Republic of",
+                        "Timor-Leste",
+                        "Cameroon",
+                        "Lebanon",
+                        "Solomon Islands",
+                        "Nepal",
+                        "Senegal",
+                        "Bangladesh",
+                        "Myanmar",
+                        "Lao PDR",
+                        "Rwanda",
+                        "Vanuatu",
+                        "Zimbabwe",
+                        "Kiribati",
+                        "South Africa",
+                        "Equatorial Guinea",
+                        "Tanzania",
+                        "Libya",
+                        "Guinea-Bissau",
+                        "Tuvalu",
+                        "Zambia",
+                        "Iraq",
+                        "Marshall Islands",
+                        "Turkmenistan",
+                        "Comoros",
+                        "Togo",
+                        "Côte d'Ivoire",
+                        "Liberia",
+                        "Nigeria",
+                        "Pakistan",
+                        "Papua New Guinea",
+                        "Eswatini",
+                        "Angola",
+                        "Malawi",
+                        "Naoero",
+                        "Congo, Republic of",
+                        "Mozambique",
+                        "Gambia, The",
+                        "Madagascar",
+                        "Ethiopia",
+                        "Mauritania",
+                        "Benin",
+                        "Sierra Leone",
+                        "Lesotho",
+                        "Burundi",
+                        "Afghanistan",
+                        "Guinea",
+                        "Burkina Faso",
+                        "Haiti",
+                        "Mali",
+                        "Syrian Arab Republic",
+                        "Djibouti",
+                        "Niger",
+                        "Congo, Democratic Republic of",
+                        "Central African Republic",
+                        "Eritrea",
+                        "Chad",
+                        "Sudan",
+                        "South Sudan",
+                        "Somalia, Fed. Rep.",
+                        "Yemen, Republic of"
+                      ]
+                    }
+                  }
+                },
+                "label": {
+                  "show": true
+                },
+                "tooltip": {
+                  "hide": true
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "promedio-region-indicador-elegido",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "fields": [
+                    {
+                      "name": "avg(fact_pais_anio__valor_final)",
+                      "expression": "AVG(`fact_pais_anio`.`valor_final`)"
+                    },
+                    {
+                      "name": "dim_pais__region",
+                      "expression": "`dim_pais`.`region`"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "expression": "`dim_indicador`.`nombre` IN (`dim_indicador`.`nombre`) OR TRUE"
+                    },
+                    {
+                      "expression": "`dim_pais`.`region` IS NOT NULL"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Promedio por región del indicador elegido",
+                  "fields": []
+                }
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "avg(fact_pais_anio__valor_final)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "fieldName": "dim_pais__region",
+                  "axis": {
+                    "title": "Region"
+                  },
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        null,
+                        "Europe & Central Asia",
+                        "East Asia & Pacific",
+                        "Middle East & North Africa",
+                        "Latin America & Caribbean",
+                        "Sub-Saharan Africa",
+                        "South Asia",
+                        "North America"
+                      ]
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "indicador",
+            "queries": [
+              {
+                "name": "dashboards/01f1fd505aa5170b86aed582fcd3be9c/datasets/01f1fd53cde9138cbcc278c27ea22ace_nombre",
+                "query": {
+                  "datasetName": "5a1c0c1c",
+                  "fields": [
+                    {
+                      "name": "nombre",
+                      "expression": "`nombre`"
+                    },
+                    {
+                      "name": "nombre_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Indicador",
+                  "fields": []
+                }
+              },
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "nombre",
+                    "queryName": "dashboards/01f1fd505aa5170b86aed582fcd3be9c/datasets/01f1fd53cde9138cbcc278c27ea22ace_nombre"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 1,
+            "width": 4,
+            "height": 1
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "widgetHeaderAlignment": "ALIGNMENT_UNSPECIFIED"
+    },
+    "applyModeEnabled": false
+  }
+}
